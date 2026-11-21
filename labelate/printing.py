@@ -8,7 +8,9 @@ import sys
 from .model import loads, dumps
 from .renderer import render
 
-PACKAGES = {'Brother': 'brother_ql', 'Niim': 'pyniim', 'TSC': 'pytsc'}
+PACKAGES = {'Brother': 'brother_ql', 'Niim': 'pyniim', 'TSC': 'pytsc', 'Cubiio': 'pycubiio'}
+BRANDS = tuple(PACKAGES)
+CUBIIO_DPI = 254  # 10 px/mm, pycubiio's only model
 
 
 def driver_versions():
@@ -139,6 +141,8 @@ def models(brand):
     if brand == 'Niim':
         return [name for name in manager.iter_identifiers()
                 if manager.get_model_by_identifier(name).support != 'catalog-only']
+    if brand == 'Cubiio':
+        return list(manager.iter_identifiers())
     return [model.identifier for model in manager.get_models()]
 
 
@@ -149,13 +153,15 @@ def stocks():
 def settings(brand, printer=None):
     """Default settings, with the model prefilled when discovery reported a known one."""
     model = printer.model if printer is not None and printer.model in models(brand) else ''
-    return {'model': model, 'stock': '62', 'media': 'gap', 'gap': '2', 'baudrate': '9600', 'dither': True}
+    return {'model': model, 'stock': '62', 'media': 'gap', 'gap': '2', 'baudrate': '9600', 'dither': True,
+            'power': '75', 'speed': '100', 'password': ''}
 
 
 def needs_settings(brand, config):
     """Whether the user must confirm settings before the first print.
 
-    Niim only needs a model; Brother stock and TSC media cannot be detected from the device.
+    Niim only needs a model; Brother stock and TSC media cannot be detected from the device,
+    and the Cubiio needs its unlock code.
     """
     return brand != 'Niim' or not config.get('model')
 
@@ -167,13 +173,43 @@ def positive_integer(value, name='Copies'):
     return int(text)
 
 
+def percent(value, name):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = math.nan
+    if not math.isfinite(number) or not 0 <= number <= 100:
+        raise ValueError(f'{name} must be between 0 and 100 %')
+    return number
+
+
+def cubiio_password(config):
+    password = str(config.get('password', ''))
+    if not password:
+        raise ValueError('Enter the Cubiio unlock code in Printer settings')
+    return password
+
+
+def cubiio_progress(progress):
+    """Report pycubiio upload/engrave progress as whole percents; uploads call back per BLE chunk."""
+    last = None
+    def report(stage, done, total):
+        nonlocal last
+        step = (stage, done * 100 // total if total else 0)
+        if step != last:
+            last = step
+            progress(f'{stage.capitalize()} {step[1]}%')
+    return report
+
+
 def prepare(printer, config, template_bytes, values):
     """Render at device resolution, then build one label job without device I/O."""
     brand = printer.brand
     template = loads(template_bytes)
     canvas = template['canvas']
     model = module(brand, 'models').ModelsManager().get_model_by_identifier(config['model'])
-    canvas['dpi'] = 300 if brand == 'Brother' else model.dpi if brand == 'Niim' else model.dots_per_mm * 25.4
+    canvas['dpi'] = (300 if brand == 'Brother' else model.dpi if brand in ('Niim', 'Cubiio')
+                     else model.dots_per_mm * 25.4)
     image = render(dumps(template), values)
     label = f"{canvas['width_mm']:g}x{canvas['height_mm']:g}"
     conversion = module(brand, 'conversion').convert
@@ -204,6 +240,15 @@ def prepare(printer, config, template_bytes, values):
     if brand == 'Niim':
         return conversion(raster_module.NiimbotRaster(config['model']), [image], label, rotate=0,
                           dither=bool(config.get('dither', True)))
+    if brand == 'Cubiio':
+        cubiio_password(config)
+        if max(canvas['width_mm'], canvas['height_mm']) > model.max_mm + 1e-9:
+            raise ValueError(f'Cubiio engraves at most {model.max_mm:g} x {model.max_mm:g} mm')
+        # Without dithering the Cubiio engraves the greyscale image as is.
+        return conversion(raster_module.CubiioRaster(config['model']), [image], label, rotate=0,
+                          dither=bool(config.get('dither', True)),
+                          power=percent(config.get('power', 75), 'Power'),
+                          speed=percent(config.get('speed', 100), 'Speed'))
     gap = float(config['gap'])
     if not math.isfinite(gap) or gap < 0:
         raise ValueError('Gap must be a non-negative number in mm')
@@ -211,8 +256,12 @@ def prepare(printer, config, template_bytes, values):
                       rotate=0, gap=gap, media=config['media'], dither=bool(config.get('dither', True)))
 
 
-def send(printer, config, job):
+def send(printer, config, job, progress=None):
     options = {}
+    if printer.brand == 'Cubiio':
+        options['password'] = cubiio_password(config)
+        if progress:
+            options['progress'] = cubiio_progress(progress)
     if printer.brand == 'TSC':
         if printer.backend == 'cups':
             options['recreate_queue'] = False
@@ -236,9 +285,10 @@ def print_labels(printer, config, template_bytes, rows, copies, progress=lambda 
     for row in rows:
         job = prepare(printer, config, template_bytes, row)
         for _ in range(copies):
-            progress(f'Printing {completed+1}/{total}…')
+            label_message = f'Printing {completed+1}/{total}…'
+            progress(label_message)
             try:
-                result = send(printer, config, job)
+                result = send(printer, config, job, lambda detail: progress(f'{label_message} {detail}'))
                 outcome = result.get('outcome', 'unknown')
                 if outcome not in ('printed', 'queued', 'sent'):
                     raise RuntimeError(f'Printer outcome: {outcome}')

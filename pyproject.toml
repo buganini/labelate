@@ -17,7 +17,8 @@ dev = ["pytest>=8"]
 brother = ['brother-ql @ git+https://github.com/pklaus/brother_ql.git@0dee94b5fc3721159bae556b8bd2d975f92b7b8b', 'libusb-package==1.0.30.1']
 niim = ['pyniim @ git+https://github.com/buganini/pyniim.git@de4d2943cc42879d8a3228d9975eacb8694a7189']
 tsc = ['pytsc[usb] @ git+https://github.com/buganini/pytsc.git@e828054f813aefbb8e34ba3fbef802d15c5bb74f', 'libusb-package==1.0.30.1']
-printers = ['brother-ql @ git+https://github.com/pklaus/brother_ql.git@0dee94b5fc3721159bae556b8bd2d975f92b7b8b', 'pyniim @ git+https://github.com/buganini/pyniim.git@de4d2943cc42879d8a3228d9975eacb8694a7189', 'pytsc[usb] @ git+https://github.com/buganini/pytsc.git@e828054f813aefbb8e34ba3fbef802d15c5bb74f', 'libusb-package==1.0.30.1']
+cubiio = ['pycubiio @ git+https://github.com/buganini/pycubiio.git@6aee23857129aef2c98ef4e6683672f655a00222']
+printers = ['brother-ql @ git+https://github.com/pklaus/brother_ql.git@0dee94b5fc3721159bae556b8bd2d975f92b7b8b', 'pyniim @ git+https://github.com/buganini/pyniim.git@de4d2943cc42879d8a3228d9975eacb8694a7189', 'pytsc[usb] @ git+https://github.com/buganini/pytsc.git@e828054f813aefbb8e34ba3fbef802d15c5bb74f', 'libusb-package==1.0.30.1', 'pycubiio @ git+https://github.com/buganini/pycubiio.git@6aee23857129aef2c98ef4e6683672f655a00222']
 
 
 [project.scripts]

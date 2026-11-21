@@ -15,7 +15,10 @@ def nodes(root):
 
 
 def test_desktop_font_and_relative_save(tmp_path, monkeypatch, capsys):
+    from PySide6 import QtWidgets
     app = Labelate()
+    if QtWidgets.QApplication.instance():
+        app.ui = QtWidgets.QApplication.instance()
     app.sync()
     def flush():
         for _ in range(3):

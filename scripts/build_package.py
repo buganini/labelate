@@ -58,10 +58,10 @@ notices.write_text(render([*installed_closure("labelate"), *fetch_fonts.notices(
 BUNDLE_ID = "io.github.buganini.labelate"
 # printing.module() imports drivers by name at runtime, which PyInstaller cannot see.
 # Collect each installed driver whole (submodules, data, metadata for the window title).
-DRIVERS = [name for name in ("brother_ql", "pyniim", "pytsc") if importlib.util.find_spec(name)]
+DRIVERS = [name for name in ("brother_ql", "pyniim", "pytsc", "pycubiio") if importlib.util.find_spec(name)]
 print("Bundling printer drivers:", ", ".join(DRIVERS) or "none")
 driver_args = [arg for name in DRIVERS for arg in ("--collect-all", name)]
-if "pyniim" in DRIVERS:
+if {"pyniim", "pycubiio"} & set(DRIVERS):
     # bleak picks its platform backend inside functions; collect them explicitly.
     driver_args += ["--collect-submodules", "bleak", "--copy-metadata", "bleak"]
 
@@ -109,7 +109,7 @@ if platform.system() == "Darwin":
     info.update(
         CFBundleShortVersionString=__version__,
         CFBundleVersion=__version__,
-        NSBluetoothAlwaysUsageDescription="Labelate uses Bluetooth to find and print to Niimbot label printers.",
+        NSBluetoothAlwaysUsageDescription="Labelate uses Bluetooth to find and print to Niimbot label printers and Cubiio laser engravers.",
         NSHumanReadableCopyright="Labelate is MIT licensed; this app bundles GPL and LGPL components, see THIRD_PARTY_LICENSES.txt.",
     )
     info_path.write_bytes(plistlib.dumps(info))

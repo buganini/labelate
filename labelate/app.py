@@ -17,6 +17,8 @@ from . import platform
 from .version import __version__
 
 
+from .printing import BRANDS as PRINTER_BRANDS, CUBIIO_DPI
+
 OBJECT_TYPES = ['Text', 'Image', 'QR', 'Code128', 'Rect']
 
 
@@ -174,6 +176,9 @@ class Labelate(UI.Application):
             'printer-gap': self.settings_draft.get('gap', '2'),
             'printer-baud': self.settings_draft.get('baudrate', '9600'),
             'printer-dither': bool(self.settings_draft.get('dither', True)),
+            'printer-power': str(self.settings_draft.get('power', '75')),
+            'printer-speed': str(self.settings_draft.get('speed', '100')),
+            'printer-password': str(self.settings_draft.get('password', '')),
         }
         for key in ('width_mm', 'height_mm', 'dpi'):
             value = canvas[key] if key == 'dpi' else display_length(canvas[key], unit)
@@ -371,7 +376,7 @@ class Labelate(UI.Application):
             UI.Label("Output")
             with UI.ComboBox(text_model=self.input_state('brand', self.set_brand),
                              disabled=self.busy).id('printer-brand'):
-                for brand in (('File', 'Brother', 'Niim', 'TSC') if platform.PRINTING else ('File',)):
+                for brand in self.output_brands():
                     UI.ComboBoxItem(brand)
             with UI.ComboBox(text_model=self.input_state('printer', self.set_printer),
                              disabled=self.busy or not self.brand).id('printer-device'):
@@ -389,13 +394,19 @@ class Labelate(UI.Application):
             else:
                 self.button('Print All', self.request_print, disabled=disabled or not self.template.get('data_rows'))
 
+    @staticmethod
+    def output_brands():
+        return ('File', *PRINTER_BRANDS) if platform.PRINTING else ('File',)
+
     def selected_printer(self):
         return next((p for p in self.printers if p.display == self.printer_choice), None)
 
     def set_brand(self, value):
-        if self.busy or value not in (('File', 'Brother', 'Niim', 'TSC') if platform.PRINTING else ('File',)):
+        if self.busy or value not in self.output_brands():
             return
         self.brand = value
+        if value == 'Cubiio' and self.template['canvas']['dpi'] != CUBIIO_DPI:
+            self.set_canvas('dpi', CUBIIO_DPI)  # the Cubiio engraves at 10 px/mm
         self.printers = []
         self.printer_choice = 'PNG' if value == 'File' else 'Scan for printers…'
         self.print_message = ''
@@ -488,6 +499,16 @@ class Labelate(UI.Application):
                         with UI.HBox():
                             UI.Label('Baud rate')
                             UI.TextField(self.input_state('printer-baud', lambda value: self.set_print_setting('baudrate', value)))
+                if self.brand == 'Cubiio':
+                    with UI.HBox():
+                        UI.Label('Power (%)')
+                        UI.TextField(self.input_state('printer-power', lambda value: self.set_print_setting('power', value))).id('printer-power')
+                        UI.Label('Speed (%)')
+                        UI.TextField(self.input_state('printer-speed', lambda value: self.set_print_setting('speed', value))).id('printer-speed')
+                    with UI.HBox():
+                        UI.Label('Password')
+                        UI.MaskedField(self.input_state('printer-password', lambda value: self.set_print_setting('password', value))).id('printer-password')
+                    UI.Label('Lower speed engraves deeper. Wear laser safety glasses and stay with the machine.')
                 UI.Spacer()
                 with UI.HBox():
                     self.button('Cancel', lambda: self.close_settings(False), key='cancel-printer-settings')

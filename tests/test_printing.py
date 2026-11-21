@@ -8,15 +8,17 @@ from labelate.model import new_template, new_object, dumps, loads
 
 
 def fixture(brand='TSC'):
-    printer = p.Printer(brand, 'device-id', {'TSC': 'pyusb', 'Brother': 'pyusb', 'Niim': 'bleak'}[brand], 'Test')
+    printer = p.Printer(brand, 'device-id', {'TSC': 'pyusb', 'Brother': 'pyusb', 'Niim': 'bleak', 'Cubiio': 'bleak'}[brand], 'Test')
     config = p.settings(brand)
-    config['model'] = {'TSC': 'TTP-342', 'Brother': 'QL-800', 'Niim': 'M2_H'}[brand]
+    config['model'] = {'TSC': 'TTP-342', 'Brother': 'QL-800', 'Niim': 'M2_H', 'Cubiio': 'cubiio'}[brand]
+    if brand == 'Cubiio':
+        config['password'] = '123456'
     template = new_template()
     template['canvas'].update(width_mm=62 if brand == 'Brother' else 40, height_mm=30)
     return printer, config, template
 
 
-@pytest.mark.parametrize('brand', ['Brother', 'Niim', 'TSC'])
+@pytest.mark.parametrize('brand', ['Brother', 'Niim', 'TSC', 'Cubiio'])
 def test_real_conversion_without_device(brand):
     pytest.importorskip(p.PACKAGES[brand])
     printer, config, template = fixture(brand)
@@ -28,6 +30,9 @@ def test_real_conversion_without_device(brand):
         assert b'BITMAP 0,0,60,360,' in job  # 40 x 30 mm at exactly 12 dots/mm
     elif brand == 'Niim':
         assert (job.pages[0].width, job.pages[0].height) == (472, 354)
+    elif brand == 'Cubiio':
+        assert (job.pages[0].width, job.pages[0].height) == (400, 300)  # 10 px/mm
+        assert (job.power, job.speed) == (75, 100)
     else:
         assert isinstance(job, bytes) and len(job) > 100
 
@@ -57,9 +62,9 @@ def test_batch_preflights_all_rows_and_stops_on_error(monkeypatch):
             raise ValueError('bad row')
         return row['name']
     monkeypatch.setattr(p, 'prepare', prepare)
-    def send(*args):
-        calls.append(('send', args[-1]))
-        if args[-1] == 'second':
+    def send(printer, config, job, progress=None):
+        calls.append(('send', job))
+        if job == 'second':
             raise OSError('disconnected')
         return {'outcome': 'sent'}
     monkeypatch.setattr(p, 'send', send)
@@ -181,7 +186,7 @@ def test_app_still_asks_when_model_unknown(monkeypatch):
     assert app.settings_open and app.pending_print and app.settings_draft['model'] == ''
 
 
-@pytest.mark.parametrize('brand', ['Brother', 'Niim', 'TSC'])
+@pytest.mark.parametrize('brand', ['Brother', 'Niim', 'TSC', 'Cubiio'])
 @pytest.mark.parametrize('dither', [False, True])
 def test_dither_setting_is_passed_to_every_driver(monkeypatch, brand, dither):
     pytest.importorskip(p.PACKAGES[brand])
@@ -231,3 +236,73 @@ def test_prepare_usb_loads_the_bundled_libusb(monkeypatch, tmp_path):
     printing.module('Niim', 'models')
     printing.module('TSC', 'models')
     assert calls == [str(library), 'again']
+
+
+def test_cubiio_power_speed_and_password(monkeypatch):
+    pytest.importorskip('pycubiio')
+    printer, config, template = fixture('Cubiio')
+    config.update(power='60', speed='40', dither=False)
+    job = p.prepare(printer, config, dumps(template), {})
+    assert (job.power, job.speed) == (60, 40)
+    sent = []
+    helper = SimpleNamespace(send=lambda *a, **kw: sent.append(kw) or {'outcome': 'printed'})
+    monkeypatch.setattr(p, 'module', lambda brand, suffix: helper)
+    messages = []
+    p.send(printer, config, job, messages.append)
+    assert sent[0]['password'] == '123456' and sent[0]['printer_identifier'] == 'device-id'
+    # Upload callbacks arrive per BLE chunk; report each whole percent once.
+    for done in (0, 1, 2, 50, 100):
+        sent[0]['progress']('upload', done, 100 * 100)
+    assert messages == ['Upload 0%', 'Upload 1%']
+
+
+@pytest.mark.parametrize('key, value, message', [
+    ('power', '101', 'Power must be between 0 and 100'),
+    ('speed', 'fast', 'Speed must be between 0 and 100'),
+    ('password', '', 'unlock code'),
+])
+def test_cubiio_rejects_bad_settings(key, value, message):
+    pytest.importorskip('pycubiio')
+    printer, config, template = fixture('Cubiio')
+    config[key] = value
+    with pytest.raises(ValueError, match=message):
+        p.prepare(printer, config, dumps(template), {})
+
+
+def test_cubiio_rejects_labels_beyond_work_area():
+    pytest.importorskip('pycubiio')
+    printer, config, template = fixture('Cubiio')
+    template['canvas']['width_mm'] = 120
+    with pytest.raises(ValueError, match='at most 100 x 100 mm'):
+        p.prepare(printer, config, dumps(template), {})
+
+
+def test_cubiio_always_asks_for_settings():
+    assert p.needs_settings('Cubiio', {'model': 'cubiio'})
+
+
+def test_app_sets_cubiio_resolution(monkeypatch):
+    from labelate.app import Labelate
+    from labelate import platform as desktop
+    monkeypatch.setattr(desktop, 'PRINTING', True)
+    app = Labelate()
+    app.notify = lambda: None
+    monkeypatch.setattr(app, 'scan_printers', lambda: None)
+    app.template['canvas']['dpi'] = 300
+    app.set_brand('Cubiio')
+    assert app.brand == 'Cubiio' and app.template['canvas']['dpi'] == p.CUBIIO_DPI == 254
+
+
+def test_cubiio_progress_reaches_the_message_bar(monkeypatch):
+    pytest.importorskip('pycubiio')
+    printer, config, template = fixture('Cubiio')
+    def send(*args, **kwargs):
+        kwargs['progress']('upload', 37, 100)
+        kwargs['progress']('engrave', 80, 100)
+        return {'outcome': 'printed'}
+    real_module = p.module
+    monkeypatch.setattr(p, 'module', lambda brand, suffix: SimpleNamespace(send=send)
+                        if suffix == 'backends.helpers' else real_module(brand, suffix))
+    messages = []
+    assert p.print_labels(printer, config, dumps(template), [{}], 1, messages.append) == 'Printed 1 label(s).'
+    assert messages[-2:] == ['Printing 1/1… Upload 37%', 'Printing 1/1… Engrave 80%']

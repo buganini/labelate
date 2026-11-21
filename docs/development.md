@@ -139,11 +139,12 @@ pull requests never deploy. Repository Settings → Pages → Source must be
 Printer libraries are optional and pinned to Git commits:
 
 ```sh
-python -m pip install -e '.[printers]'   # All three families
+python -m pip install -e '.[printers]'   # All printer families
 # Or select one:
 python -m pip install -e '.[brother]'
 python -m pip install -e '.[niim]'
 python -m pip install -e '.[tsc]'
+python -m pip install -e '.[cubiio]'
 ```
 
 - [brother_ql](https://github.com/pklaus/brother_ql): Brother QL USB discovery and
@@ -154,6 +155,10 @@ python -m pip install -e '.[tsc]'
 - [pytsc](https://github.com/buganini/pytsc): serial, CUPS, and optional direct USB
   discovery. Direct USB currently targets the PL2305 adapter, not arbitrary USB
   printers. Adapter discovery does not identify the attached printer model.
+- [pycubiio](https://github.com/buganini/pycubiio): the 1st-gen Cubiio laser engraver
+  over BLE. Labels render at 254 DPI (10 px/mm, up to 100 × 100 mm); power, speed and
+  the unlock code come from Printer settings and are passed to `send()`, which uploads
+  each page as a BMP and reports upload/engrave progress to the message bar.
 
 USB requires system libusb (for example, `brew install libusb` on macOS), and BLE
 requires Bluetooth permissions. Missing libraries or device access errors appear

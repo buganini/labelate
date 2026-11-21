@@ -3,7 +3,8 @@
 A label template editor and renderer.
 
 - **Web app** — edit labels and export PNG, right in the browser.
-- **Desktop app** — connect to Brother, Niim, or TSC label printers and print directly.
+- **Desktop app** — connect to Brother, Niim, or TSC label printers, or a Cubiio laser
+  engraver, and print directly.
 
 > [!TIP]
 > **Support for more label printers is welcome**, as long as you have the hardware
@@ -95,7 +96,7 @@ printer support.
 
 ## Printing
 
-Select Brother, Niim, or TSC as the printer brand to scan for devices. Use
+Select Brother, Niim, TSC, or Cubiio as the printer brand to scan for devices. Use
 **Printer settings** to configure model and media options.
 
 - **Print Single Label** prints the current template (with **Copies** count).
@@ -105,9 +106,16 @@ Select Brother, Niim, or TSC as the printer brand to scan for devices. Use
 Install printer support:
 
 ```sh
-python -m pip install -e '.[printers]'   # All three families
-# Or: .[brother]  .[niim]  .[tsc]
+python -m pip install -e '.[printers]'   # All printer families
+# Or: .[brother]  .[niim]  .[tsc]  .[cubiio]
 ```
+
+**Cubiio** (1st gen, Bluetooth laser engraver): choosing it sets the label to 254 DPI
+(10 px/mm); the work area is at most 100 × 100 mm. Printer settings ask for power and
+speed (percent; lower speed engraves deeper) and the Cubiio's 6-digit unlock code.
+Each label is uploaded over BLE at about 2 KB/s (a 40 × 30 mm label takes about a
+minute), and the upload and engraving progress appear in the message bar. Wear laser
+safety glasses and stay with the machine.
 
 USB uses the libusb shipped with the printer extras; on Windows the printer must
 use the WinUSB driver (for example via [Zadig](https://zadig.akeo.ie/)). BLE
